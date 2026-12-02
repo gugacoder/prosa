@@ -106,7 +106,7 @@ body.offline #btn-mic { background: var(--off); color: var(--muted); }
   padding: calc(env(safe-area-inset-top) + 36px) 26px calc(env(safe-area-inset-bottom) + 24px);
 }
 #welcome[hidden], body.reading #welcome { display: none; }
-.welcome-logo { width: 62%; max-width: 260px; height: auto; }
+.welcome-logo { height: 76px; width: auto; max-width: 100%; align-self: flex-start; }
 .welcome-lead { margin: 0; font-size: 28px; line-height: 1.2; font-weight: 700; }
 .welcome-sub { margin: -8px 0 0; font-size: 18px; line-height: 1.4; color: var(--soft); }
 .welcome-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 18px; }
