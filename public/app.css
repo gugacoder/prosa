@@ -158,3 +158,5 @@ body.desk #btn-back { display: inline-flex; }
 #diag-probe { position: absolute; visibility: hidden; padding-bottom: env(safe-area-inset-bottom); }
 .diag-btns { display: flex; gap: 8px; margin-top: 8px; }
 .diag-btns button { flex: 1; padding: 10px; font-size: 14px; background: #1d3; color: #000; }
+
+.diag-h { position: fixed; top: 0; left: 0; width: 1px; visibility: hidden; pointer-events: none; }

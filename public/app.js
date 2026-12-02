@@ -403,7 +403,9 @@ function diagSnap(label) {
   const inset = getComputedStyle($('diag-probe')).paddingBottom;
   diagLog.push(`${label}: inner ${innerHeight} · vv ${vv ? Math.round(vv.height) : '-'} · screen ${screen.height} · ` +
     `standalone ${matchMedia('(display-mode: standalone)').matches} · inset-bottom ${inset} · body ${document.body.offsetHeight} · ` +
-    `write-pb ${getComputedStyle($('write')).paddingBottom}`);
+    `write-pb ${getComputedStyle($('write')).paddingBottom} · inset-top ${getComputedStyle($('diag-top')).paddingTop} · ` +
+    [...document.querySelectorAll('.diag-h')].map((d) => `${d.dataset.u} ${Math.round(d.getBoundingClientRect().height)}`).join(' · ') +
+    ` · html ${document.documentElement.clientHeight} · write-bottom ${Math.round($('write').getBoundingClientRect().bottom)}`);
   $('diag-out').textContent = `correção vv: ${VV_ON ? 'LIGADA' : 'desligada'}\n` + diagLog.slice(-8).join('\n');
 }
 $('diag-fix').textContent = VV_ON ? 'Desligar correção e recarregar' : 'Ligar correção e recarregar';
