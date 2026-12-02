@@ -64,7 +64,8 @@ async function transcribe(req, res) {
     });
     const body = await r.json().catch(() => ({}));
     console.log(`transcribe ${r.status} ${audio.length}B ${Date.now() - t0}ms`);
-    if (!r.ok) return json(res, r.status === 503 ? 503 : 502, { error: body.error || 'falha no Speech' });
+    // falha do Speech (chave, motor fora…) nunca vira 401: o app reservou 401 pra sessão
+    if (!r.ok) return json(res, 503, { error: 'voz indisponível', code: 'VOICE_UNAVAILABLE' });
     json(res, 200, { text: (body.text || '').trim() });
   } catch (e) {
     console.error('transcribe', e.message);
