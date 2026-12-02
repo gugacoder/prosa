@@ -3,8 +3,9 @@
 // Versão nova assume na hora; o app só recarrega quando é seguro (nunca no meio da conversa).
 const VERSION = '__VERSION__';           // o servidor injeta um hash do conteúdo
 const CACHE = `prosa-${VERSION}`;
+// o documento (/, /escrever, /ler) NÃO entra no precache: quem decide login × app é o servidor
 const SHELL = [
-  '/', '/escrever', '/ler', '/app.css', '/app.js', '/manifest.webmanifest',
+  '/app.css', '/app.js', '/manifest.webmanifest',
   '/assets/dark/apple-touch-icon.png', '/assets/dark/icon-192.png', '/assets/dark/icon-512.png',
   '/assets/dark/favicon.ico', '/assets/light/favicon.svg', '/assets/dark/favicon.svg',
 ];
@@ -31,11 +32,20 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET' || url.origin !== location.origin) return;
   if (url.pathname.startsWith('/api/')) return;               // transcrição e afins: só rede
 
-  // navegação: casca da versão instalada (consistente), rede se não tiver
+  // navegação: SEMPRE pela rede, pra o servidor decidir entre login e app (sessão vencida ou saiu = login).
+  // Só sem rede usa a última casca do app guardada. A tela de login nunca é guardada.
   if (req.mode === 'navigate') {
-    e.respondWith(caches.match(url.pathname, { cacheName: CACHE })
-      .then((r) => r || caches.match('/', { cacheName: CACHE }))
-      .then((r) => r || fetch(req)));
+    e.respondWith((async () => {
+      try {
+        const r = await fetch(req);
+        if (r.ok && r.headers.get('x-prosa-doc') === 'app') {
+          const c = await caches.open(CACHE); await c.put('/', r.clone());
+        }
+        return r;
+      } catch {
+        return (await caches.match('/', { cacheName: CACHE })) || Response.error();
+      }
+    })());
     return;
   }
   // estáticos: cache primeiro; o que não estiver no precache (splash etc.) vem da rede e fica guardado

@@ -345,8 +345,41 @@ $('btn-prefs-close').addEventListener('click', () => { $('prefs').hidden = true;
 $('btn-howto').addEventListener('click', () => { $('prefs').hidden = true; $('welcome').hidden = false; });
 $('btn-logout').addEventListener('click', async () => {
   $('btn-logout').disabled = true;
-  try { await fetch('/api/sair', { method: 'POST' }); } finally { location.href = '/'; }
+  // só está saído se o servidor confirmou: sem rede o cookie continuaria vivo e a pessoa acharia que saiu
+  let ok = false;
+  try { ok = (await fetch('/api/sair', { method: 'POST' })).ok; } catch {}
+  if (!ok) { $('btn-logout').disabled = false; say('Sem conexão: não deu pra sair agora. Tente de novo com internet.', true, 5000); return; }
+  localStorage.removeItem('prosa.draft');
+  await forgetDevice();
+  location.replace('/');
 });
+
+/* ---------------- sessão ---------------- */
+// apaga a casca guardada e o SW: depois de sair, nada abre o app sem passar pelo login.
+// As frases do histórico ficam (são deste celular e o texto da tela de Ajustes promete isso).
+async function forgetDevice() {
+  try { for (const k of await caches.keys()) if (k.startsWith('prosa-')) await caches.delete(k); } catch {}
+  try { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); } catch {}
+}
+// ao abrir e ao voltar pro app: confere a sessão; 401 = saiu ou venceu -> vai pro login
+async function checkSession() {
+  if (!navigator.onLine) return;               // offline não dá pra conferir; ao voltar a rede, confere
+  if (/^(localhost|127.0.0.1)$/.test(location.hostname)) return;  // dev local roda sem login
+  try {
+    const r = await fetch('/api/me', { cache: 'no-store' });
+    if (r.status === 401) { await forgetDevice(); location.replace('/'); return; }
+    // histórico atrelado a quem entrou: outro número neste aparelho não herda as frases do anterior
+    const me = r.ok ? await r.json() : null;
+    if (me?.phone) {
+      const prev = localStorage.getItem('prosa.owner');
+      if (prev && prev !== me.phone) { localStorage.removeItem(KEY); localStorage.removeItem('prosa.draft'); text.value = ''; text.dispatchEvent(new Event('input')); }
+      localStorage.setItem('prosa.owner', me.phone);
+    }
+  } catch { /* rede caiu no meio */ }
+}
+checkSession();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkSession(); });
+addEventListener('online', checkSession);
 
 /* ---------------- altura viva pelo visualViewport ---------------- */
 // sem detectar standalone nem somar pixels: só obedece à altura que o navegador entrega agora
