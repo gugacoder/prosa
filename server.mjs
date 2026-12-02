@@ -65,6 +65,7 @@ async function transcribe(req, res) {
     const body = await r.json().catch(() => ({}));
     console.log(`transcribe ${r.status} ${audio.length}B ${Date.now() - t0}ms`);
     // falha do Speech (chave, motor fora…) nunca vira 401: o app reservou 401 pra sessão
+    if (r.status === 503) return json(res, 503, { error: 'voz acordando' });   // NO_WARM_BACKEND: o motor está subindo
     if (!r.ok) return json(res, 503, { error: 'voz indisponível', code: 'VOICE_UNAVAILABLE' });
     json(res, 200, { text: (body.text || '').trim() });
   } catch (e) {
@@ -112,7 +113,7 @@ let running = 0; const waiting = [];
 const MAX_RUNNING = 2, MAX_WAITING = 8;
 async function withSlot(fn) {
   if (running >= MAX_RUNNING) {
-    if (waiting.length >= MAX_WAITING) throw Object.assign(new Error('muita gente falando agora, tenta já já'), { status: 503 });
+    if (waiting.length >= MAX_WAITING) throw Object.assign(new Error('muita gente falando agora'), { status: 503, code: 'BUSY' });
     await new Promise((r) => waiting.push(r));
   }
   running++;
@@ -155,7 +156,7 @@ http.createServer(async (req, res) => {
     if (req.method === 'GET' && path === '/api/me') return s ? json(res, 200, { phone: auth.maskPhone(s.phone) }) : json(res, 401, { error: 'login' });
     if (req.method === 'POST' && path === '/api/transcribe') {
       if (s && !auth.consume('tr:' + s.id, auth.POLICY.transcribePerUser)) return json(res, 429, { error: 'muitas falas seguidas, respira e tenta daqui a pouco' });
-      return await withSlot(() => transcribe(req, res)).catch((e) => json(res, e.status || 502, { error: e.message }));
+      return await withSlot(() => transcribe(req, res)).catch((e) => json(res, e.status || 502, { error: e.message, ...(e.code && { code: e.code }) }));
     }
     if (req.method === 'GET') return await serveStatic(req, res);
     res.writeHead(405); res.end();
