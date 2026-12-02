@@ -174,7 +174,7 @@ async function startRecording() {
   recorder.onstop = () => send(new Blob(chunks, { type: recorder.mimeType || MIME || 'audio/webm' }));
   recorder.start();
   recording = true;
-  micBtn.classList.add('rec'); micIcon('stop'); micLabel.textContent = 'Ouvindo… solte para parar';
+  micBtn.classList.add('rec'); micIcon('stop'); micLabel.textContent = 'Ouvindo… solte pra parar';
   navigator.vibrate?.(20);
   return true;
 }
@@ -230,7 +230,7 @@ micBtn.addEventListener('pointerdown', async (e) => {
 });
 const release = () => {
   if (startedByThisPress && recording && Date.now() - pressAt > 450) stopRecording();
-  else if (startedByThisPress && recording) micLabel.textContent = 'Ouvindo… toque para parar';
+  else if (startedByThisPress && recording) micLabel.textContent = 'Ouvindo… toque pra parar';
   startedByThisPress = false;
 };
 micBtn.addEventListener('pointerup', release);

@@ -48,15 +48,15 @@ button:active { filter: brightness(1.4); }
 
 #write footer { display: flex; align-items: center; gap: 12px; }
 .side { width: 64px; height: 64px; font-size: 26px; flex: none; }
-#btn-show { visibility: hidden; }
-body.desk #btn-show { visibility: visible; }
+#btn-show { display: none; }
+body.desk #btn-show { display: grid; }
 #btn-kbd.open { background: var(--accent); color: var(--on-accent); }
 
 #btn-mic {
   flex: 1; height: 96px; border-radius: 48px;
-  background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 20px;
+  background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: clamp(16px, 4.6vw, 20px);
   display: flex; align-items: center; justify-content: center; gap: 10px;
-  touch-action: none; -webkit-touch-callout: none;
+  touch-action: none; -webkit-touch-callout: none; white-space: nowrap; min-width: 0; padding: 0 18px;
 }
 #btn-mic .mic-icon { font-size: 34px; }
 #btn-mic.busy .mic-icon { animation: spin .9s linear infinite; }
