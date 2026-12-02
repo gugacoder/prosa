@@ -132,7 +132,8 @@ async function serveStatic(req, res) {
   } catch { res.writeHead(404); res.end('não encontrado'); }
 }
 
-const isPublic = (p) => p === '/manifest.webmanifest' || p === '/api/health' || p === '/sw.js' || p.startsWith('/assets/') || p.startsWith('/screenshots/');
+// estáticos de código são públicos (repo público, sem segredo); só o documento decide login × app e só /api/* exige sessão
+const isPublic = (p) => (/\.[a-z0-9]+$/i.test(p) && !p.endsWith('.html') && !p.startsWith('/api/')) || p === '/api/health' || p === '/sw.js' || p.startsWith('/assets/') || p.startsWith('/screenshots/');
 http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://x'), path = url.pathname;
