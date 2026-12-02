@@ -16,9 +16,10 @@ html, body {
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
   overscroll-behavior: none; touch-action: manipulation;
 }
-/* altura viva: o visualViewport manda (o WebKit standalone encolhe o layout depois de teclado/giro e não devolve) */
-body { position: fixed; inset: 0; overflow: hidden; }
-html.vv body { bottom: auto; height: var(--app-h, 100%); }
+/* raiz: o WebKit instalado (black-translucent + viewport-fit=cover) desenha desde y=0, sob a barra de status,
+   mas informa a altura SEM ela (medido no iPhone: 100% = 797, tela 844, inset-top 47). Somar o inset de cima
+   devolve a faixa que ficou de fora. No Safari com barra o inset de cima é 0, então não muda nada lá. */
+body { position: fixed; top: 0; left: 0; right: 0; height: calc(100% + env(safe-area-inset-top)); overflow: hidden; }
 button {
   font: inherit; color: var(--fg); background: var(--panel);
   border: 0; border-radius: 14px; user-select: none; -webkit-user-select: none;
@@ -150,13 +151,3 @@ body.offline #btn-mic { background: var(--off); color: var(--muted); }
 #btn-back .i { font-size: 18px; }
 body.desk #btn-back { display: inline-flex; }
 
-/* ---------- diagnóstico temporário ---------- */
-#diag { position: fixed; left: 8px; right: 8px; top: calc(env(safe-area-inset-top) + 8px); z-index: 99;
-  background: rgba(0,0,0,.88); color: #7CFC9A; border: 1px solid #7CFC9A; border-radius: 10px; padding: 10px; }
-#diag[hidden] { display: none; }
-#diag pre { margin: 0; font: 13px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap; }
-#diag-probe { position: absolute; visibility: hidden; padding-bottom: env(safe-area-inset-bottom); }
-.diag-btns { display: flex; gap: 8px; margin-top: 8px; }
-.diag-btns button { flex: 1; padding: 10px; font-size: 14px; background: #1d3; color: #000; }
-
-.diag-h { position: fixed; top: 0; left: 0; width: 1px; visibility: hidden; pointer-events: none; }
