@@ -15,6 +15,7 @@ PWA pra conversar com quem não ouve bem: você fala ou escreve, a pessoa lê. E
 | `EVOLUTION_BASE_URL`, `EVOLUTION_INSTANCE`, `EVOLUTION_API_KEY` | vazio | Login por WhatsApp: o código de 6 dígitos sai por essa instância da Evolution API. Sem eles, ninguém de fora entra (acesso direto em localhost segue livre). |
 | `DATA_DIR` | `./.data` (`/data` no Docker) | Onde ficam sessões e limites do login (`auth.json`, 0600). Monte um volume em prod. |
 | `PROSA_PHONE_INTL` | vazio | `1` aceita números fora do Brasil (`+…`). Por padrão, só +55. |
+| `PROSA_DEV` | vazio | `1` só em desenvolvimento: acesso direto em localhost (sem proxy) entra sem login. |
 | `PROSA_DEV_OTP` | vazio | `1` só em desenvolvimento: sem Evolution, o código aparece no log. |
 
 ## Rotas

@@ -79,7 +79,9 @@ function json(res, status, obj) {
 }
 
 // quem acessa o próprio PC direto (sem proxy na frente) entra sem login — só desenvolvimento
-const isLocal = (req) => /^(::1|127\.|::ffff:127\.)/.test(req.socket.remoteAddress || '')
+// dev: com PROSA_DEV=1, quem acessa o próprio PC direto (sem proxy na frente) entra sem login
+const DEV = process.env.PROSA_DEV === '1';
+const isLocal = (req) => DEV && /^(::1|127\.|::ffff:127\.)/.test(req.socket.remoteAddress || '')
   && !req.headers['x-forwarded-for'] && !req.headers['cf-connecting-ip'];
 const clientIp = (req) => {
   const xff = (req.headers['x-forwarded-for'] || '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -131,7 +133,7 @@ async function serveStatic(req, res) {
   try {
     let data = await readFile(file);
     if (path === '/sw.js') data = Buffer.from(data.toString().replace('__VERSION__', VERSION));
-    res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'cache-control': 'no-cache' });
+    res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'cache-control': 'no-cache', ...(path === '/index.html' && { 'x-prosa-doc': 'app' }) });
     res.end(data);
   } catch { res.writeHead(404); res.end('não encontrado'); }
 }
@@ -147,14 +149,14 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && path === '/api/otp/enviar') return await otpSend(req, res);
     if (req.method === 'POST' && path === '/api/otp/verificar') return await otpVerify(req, res);
     if (req.method === 'POST' && path === '/api/sair') {
-      auth.logout(req);
+      auth.logout(req, new URL(req.url, 'http://x').searchParams.get('todos') === '1');
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', 'set-cookie': auth.clearCookie() }); return res.end('{"ok":true}');
     }
     if (req.method === 'GET' && path === '/api/health') return json(res, 200, { ok: true });
     const s = auth.session(req), local = isLocal(req);
     if (!s && !local && !isPublic(path)) {
       if (path.startsWith('/api/')) return json(res, 401, { error: 'login' });
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-prosa-doc': 'login' });
       return res.end(LOGIN_PAGE);
     }
     if (req.method === 'GET' && path === '/entrar') { res.writeHead(303, { location: '/' }); return res.end(); }

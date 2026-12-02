@@ -19,6 +19,7 @@ const INTL = process.env.PROSA_PHONE_INTL === '1';        // aceita números for
 export const POLICY = {
   ttlMs: 10 * 60e3, maxAttempts: 3, resendCooldownMs: 30e3,
   sessionMs: 180 * 86400e3,                  // 6 meses, renovada no uso
+  sessionMaxMs: 365 * 86400e3,               // teto absoluto: 1 ano desde o login
   sendPerPhone: { max: 5, windowMs: 3600e3 },
   sendPerIp: { max: 10, windowMs: 3600e3 },
   sendGlobal: { max: 300, windowMs: 3600e3 },
@@ -153,7 +154,7 @@ export function verifyCode(handle, rawCode, ip) {
   }
   delete db.codes[hh];
   const token = randomBytes(32).toString('base64url');
-  db.sessions[sha(token)] = { phone: c.phone, exp: now + POLICY.sessionMs };
+  db.sessions[sha(token)] = { phone: c.phone, exp: now + POLICY.sessionMs, born: now };
   touch();
   log(`verify ${tag(c.phone)} ok`);
   return { ok: true, token };
@@ -169,8 +170,16 @@ export function session(req) {
   const t = tokenOf(req); if (!t) return null;
   const id = sha(t), s = db.sessions[id], now = Date.now();
   if (!s || s.exp < now) return null;
-  if (s.exp - now < POLICY.sessionMs - 86400e3) { s.exp = now + POLICY.sessionMs; touch(); }
+  const max = (s.born ?? now) + POLICY.sessionMaxMs;
+  if (now >= max) { delete db.sessions[id]; touch(); return null; }
+  if (s.exp - now < POLICY.sessionMs - 86400e3) { s.exp = Math.min(now + POLICY.sessionMs, max); touch(); }
   return { id, phone: s.phone };
 }
-export function logout(req) { const t = tokenOf(req); if (t) { delete db.sessions[sha(t)]; touch(); } }
+export function logout(req, everywhere = false) {
+  const t = tokenOf(req); if (!t) return;
+  const s = db.sessions[sha(t)];
+  if (everywhere && s) { for (const [k, v] of Object.entries(db.sessions)) if (v.phone === s.phone) delete db.sessions[k]; }
+  else delete db.sessions[sha(t)];
+  touch();
+}
 export const transportReady = () => !!(EVO_URL && EVO_INSTANCE && EVO_KEY) || DEV_OTP;
