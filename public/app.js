@@ -348,6 +348,40 @@ $('btn-logout').addEventListener('click', async () => {
   try { await fetch('/api/sair', { method: 'POST' }); } finally { location.href = '/'; }
 });
 
+/* ---------------- altura viva pelo visualViewport ---------------- */
+// sem detectar standalone nem somar pixels: só obedece à altura que o navegador entrega agora
+const vv = window.visualViewport;
+const VV_ON = localStorage.getItem('prosa.vv') !== '0';           // ligado por padrão; o diagnóstico pode desligar pra comparar
+function syncHeight() {
+  if (!vv || !VV_ON) return;
+  document.documentElement.style.setProperty('--app-h', `${Math.round(vv.height)}px`);
+  if (reading) fitText();
+}
+if (vv && VV_ON) {
+  document.documentElement.classList.add('vv');
+  vv.addEventListener('resize', syncHeight); vv.addEventListener('scroll', syncHeight);
+  addEventListener('orientationchange', () => setTimeout(syncHeight, 300));
+  syncHeight();
+}
+
+/* ---------------- diagnóstico temporário ---------------- */
+const diagLog = [];
+function diagSnap(label) {
+  const inset = getComputedStyle($('diag-probe')).paddingBottom;
+  diagLog.push(`${label}: inner ${innerHeight} · vv ${vv ? Math.round(vv.height) : '-'} · screen ${screen.height} · ` +
+    `standalone ${matchMedia('(display-mode: standalone)').matches} · inset-bottom ${inset} · body ${document.body.offsetHeight} · ` +
+    `write-pb ${getComputedStyle($('write')).paddingBottom}`);
+  $('diag-out').textContent = `correção vv: ${VV_ON ? 'LIGADA' : 'desligada'}\n` + diagLog.slice(-8).join('\n');
+}
+$('diag-fix').textContent = VV_ON ? 'Desligar correção e recarregar' : 'Ligar correção e recarregar';
+$('diag-fix').addEventListener('click', () => { localStorage.setItem('prosa.vv', VV_ON ? '0' : '1'); location.reload(); });
+$('diag-close').addEventListener('click', () => { localStorage.removeItem('prosa.diag'); $('diag').hidden = true; });
+$('btn-diag').addEventListener('click', () => { localStorage.setItem('prosa.diag', '1'); $('prefs').hidden = true; $('diag').hidden = false; diagSnap('abriu'); });
+if (localStorage.getItem('prosa.diag')) { $('diag').hidden = false; diagSnap('início'); }
+if (vv) vv.addEventListener('resize', () => { if (!$('diag').hidden) diagSnap('resize'); });
+addEventListener('orientationchange', () => setTimeout(() => { if (!$('diag').hidden) diagSnap('giro'); }, 500));
+text.addEventListener('blur', () => setTimeout(() => { if (!$('diag').hidden) diagSnap('fechou teclado'); }, 400));
+
 /* ---------------- primeira vez ---------------- */
 if (!localStorage.getItem('prosa.welcomed') && !demo) $('welcome').hidden = false;
 $('btn-welcome').addEventListener('click', () => { localStorage.setItem('prosa.welcomed', '1'); $('welcome').hidden = true; });

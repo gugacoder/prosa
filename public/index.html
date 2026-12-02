@@ -174,10 +174,15 @@
       <section class="pref">
         <h3>Ajuda</h3>
         <button id="btn-howto" class="pref-btn"><svg class="i"><use href="#i-help"/></svg>Ver de novo como usar</button>
+        <button id="btn-diag" class="pref-btn"><svg class="i"><use href="#i-gear"/></svg>Diagnóstico da tela (temporário)</button>
       </section>
       <p class="pref-about">Prosa · conversa que flui, perto de quem importa.<br><a href="https://github.com/gugacoder/prosa" target="_blank" rel="noopener">Código aberto (MIT)</a></p>
     </div>
   </section>
+
+  <!-- diagnóstico temporário da altura da tela (iOS instalado x Safari) -->
+  <div id="diag" hidden><pre id="diag-out"></pre><div id="diag-probe"></div>
+    <div class="diag-btns"><button id="diag-fix"></button><button id="diag-close">Fechar</button></div></div>
 
   <!-- nova versão: só aparece na tela de escrever -->
   <button id="update" hidden>Nova versão do Prosa · toque para atualizar</button>
