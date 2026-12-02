@@ -12,7 +12,10 @@ PWA pra conversar com quem não ouve bem: você fala ou escreve, a pessoa lê. E
 | `PORT` | 8090 | porta |
 | `SPEECH_URL` | http://localhost:8080/speech | base do Speech, com o prefixo (`SPEECH_BASE_PATH`) |
 | `SPEECH_KEY` | dev-local-key | chave de consumidor do Speech (só no servidor) |
-| `PROSA_PIN` (ou o antigo `VOVO_PIN`) | vazio | PIN de acesso; se definido, é cobrado de todos exceto acesso direto em localhost (sem proxy). **Defina em produção.** |
+| `EVOLUTION_BASE_URL`, `EVOLUTION_INSTANCE`, `EVOLUTION_API_KEY` | vazio | Login por WhatsApp: o código de 6 dígitos sai por essa instância da Evolution API. Sem eles, ninguém de fora entra (acesso direto em localhost segue livre). |
+| `DATA_DIR` | `./.data` (`/data` no Docker) | Onde ficam sessões e limites do login (`auth.json`, 0600). Monte um volume em prod. |
+| `PROSA_PHONE_INTL` | vazio | `1` aceita números fora do Brasil (`+…`). Por padrão, só +55. |
+| `PROSA_DEV_OTP` | vazio | `1` só em desenvolvimento: sem Evolution, o código aparece no log. |
 
 ## Rotas
 `/` automático pelo giro · `/escrever` · `/ler` · `POST /api/transcribe` · `GET /api/health`

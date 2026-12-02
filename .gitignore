@@ -3,3 +3,4 @@
 .env.*
 .brand-kit-src/
 node_modules/
+.data/

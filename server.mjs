@@ -4,7 +4,8 @@ import http from 'node:http';
 import { readFile, readdir } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import * as auth from './auth.mjs';
 
 const PORT = Number(process.env.PORT || 8090);
 const SPEECH_URL = (process.env.SPEECH_URL || 'http://localhost:8080/speech').replace(/\/$/, '');
@@ -12,8 +13,6 @@ const SPEECH_KEY = process.env.SPEECH_KEY || 'dev-local-key';
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const ROOT = join(HERE, 'public');
 const ASSETS = join(HERE, 'brand', 'prosa', 'assets');  // gerado da marca; servido em /assets/
-const PIN = process.env.PROSA_PIN || process.env.VOVO_PIN || ''  /* VOVO_PIN: nome antigo, ainda aceito */;          // vazio = sem PIN (só local)
-const TOKEN = PIN ? createHash('sha256').update('prosa:' + PIN).digest('hex') : '';
 const APP_ROUTES = new Set(['/', '/escrever', '/ler']);
 // versão do SW = hash do conteúdo de public/ (muda a cada deploy com mudança real)
 async function contentHash(dir) {
@@ -78,57 +77,46 @@ function json(res, status, obj) {
   res.end(JSON.stringify(obj));
 }
 
-function authed(req) {
-  // com PIN definido, só entra direto quem acessa o próprio PC (sem proxy na frente)
-  const local = /^(::1|127\.|::ffff:127\.)/.test(req.socket.remoteAddress || '')
-    && !req.headers['x-forwarded-for'] && !req.headers['cf-connecting-ip'];
-  if (!PIN || local) return true;
-  const m = /(?:^|;\s*)prosa=([a-f0-9]{64})/.exec(req.headers.cookie || '');
-  return !!m && timingSafeEqual(Buffer.from(m[1]), Buffer.from(TOKEN));
-}
-// força bruta: após 5 erros por IP, bloqueio progressivo (1, 2, 4… até 60 min); toda tentativa leva o mesmo tempo
-const fails = new Map(); // ip -> { n, until }
+// quem acessa o próprio PC direto (sem proxy na frente) entra sem login — só desenvolvimento
+const isLocal = (req) => /^(::1|127\.|::ffff:127\.)/.test(req.socket.remoteAddress || '')
+  && !req.headers['x-forwarded-for'] && !req.headers['cf-connecting-ip'];
 const clientIp = (req) => {
   const xff = (req.headers['x-forwarded-for'] || '').split(',').map((s) => s.trim()).filter(Boolean);
   return xff.at(-1) || req.socket.remoteAddress || '?';   // o último é o que o proxy viu, não dá pra forjar
 };
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const samePin = (a) => {
-  const x = createHash('sha256').update(a).digest(), y = createHash('sha256').update(PIN).digest();
-  return timingSafeEqual(x, y);
-};
-setInterval(() => { const now = Date.now(); for (const [k, v] of fails) if (v.until < now - 3600e3) fails.delete(k); }, 600e3).unref();
-
-async function login(req, res) {
-  const ip = clientIp(req), f = fails.get(ip) || { n: 0, until: 0 };
-  const body = (await readBody(req)).toString();
-  const pin = new URLSearchParams(body).get('pin') || '';
-  await sleep(400);
-  if (f.until > Date.now()) {
-    res.writeHead(303, { location: '/entrar?bloqueado=' + Math.ceil((f.until - Date.now()) / 60e3) }); return res.end();
-  }
-  if (!samePin(pin)) {
-    f.n++; if (f.n >= 5) f.until = Date.now() + Math.min(60, 2 ** (f.n - 5)) * 60e3;
-    fails.set(ip, f);
-    console.warn(`pin errado ${ip} (${f.n})`);
-    res.writeHead(303, { location: '/entrar?erro=1' }); return res.end();
-  }
-  fails.delete(ip);
-  res.writeHead(303, {
-    location: '/',
-    'set-cookie': `prosa=${TOKEN}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax`,
-  });
-  res.end();
+async function readJson(req) {
+  let size = 0; const chunks = [];
+  for await (const c of req) { size += c.length; if (size > 4096) throw Object.assign(new Error('grande demais'), { status: 413 }); chunks.push(c); }
+  try { return JSON.parse(Buffer.concat(chunks).toString() || '{}'); } catch { return {}; }
 }
-const PIN_PAGE = (erro, bloq) => `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="apple-mobile-web-app-capable" content="yes">
-<link rel="apple-touch-icon" href="/assets/dark/apple-touch-icon.png"><link rel="icon" href="/assets/dark/favicon.svg"><link rel="manifest" href="/manifest.webmanifest"><title>Prosa</title>
-<style>body{margin:0;height:100vh;display:grid;place-items:center;background:#0B0B0B;color:#fff8e7;font:600 22px -apple-system,system-ui,sans-serif}
-form{display:grid;gap:16px;text-align:center}input{font:inherit;font-size:40px;width:6em;text-align:center;padding:12px;border-radius:14px;border:0;background:#161616;color:#fff8e7;letter-spacing:.2em}
-button{font:inherit;padding:16px;border:0;border-radius:14px;background:#ffcc33;color:#000}p{color:#ff4d4d;margin:0}</style></head>
-<body><form method="post" action="/api/entrar"><label for="pin">PIN</label>
-<input id="pin" name="pin" inputmode="numeric" autocomplete="one-time-code" autofocus>
-${bloq ? `<p>Muitas tentativas. Tente em ${bloq} min.</p>` : erro ? '<p>PIN errado</p>' : ''}<button>Entrar</button></form></body></html>`;
+const LOGIN_PAGE = await readFile(join(HERE, 'login.html'));
+
+async function otpSend(req, res) {
+  const b = await readJson(req);
+  const r = await auth.sendCode(String(b.phone || ''), clientIp(req), typeof b.handle === 'string' ? b.handle : undefined);
+  json(res, r.ok ? 200 : r.error === 'numero' ? 400 : r.error === 'envio' ? 502 : 429, r);
+}
+async function otpVerify(req, res) {
+  const b = await readJson(req);
+  await sleep(250);
+  const r = auth.verifyCode(String(b.handle || ''), String(b.code || ''), clientIp(req));
+  if (!r.ok) return json(res, r.error === 'limite' ? 429 : 400, r);
+  res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'set-cookie': auth.sessionCookie(r.token) });
+  res.end('{"ok":true}');
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// o Speech roda em CPU com MAX_CONCURRENT=2: no máximo 2 por vez aqui, fila curta, e teto por pessoa
+let running = 0; const waiting = [];
+const MAX_RUNNING = 2, MAX_WAITING = 8;
+async function withSlot(fn) {
+  if (running >= MAX_RUNNING) {
+    if (waiting.length >= MAX_WAITING) throw Object.assign(new Error('muita gente falando agora, tenta já já'), { status: 503 });
+    await new Promise((r) => waiting.push(r));
+  }
+  running++;
+  try { return await fn(); } finally { running--; waiting.shift()?.(); }
+}
 
 async function serveStatic(req, res) {
   let path = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/(.)\/$/, '$1');
@@ -144,18 +132,33 @@ async function serveStatic(req, res) {
   } catch { res.writeHead(404); res.end('não encontrado'); }
 }
 
-const isPublic = (p) => p === '/manifest.webmanifest' || p === '/sw.js' || p.startsWith('/assets/') || p.startsWith('/screenshots/');
-http.createServer((req, res) => {
-  const path = new URL(req.url, 'http://x').pathname;
-  if (req.method === 'POST' && path === '/api/entrar') return login(req, res);
-  if (!authed(req) && !isPublic(path)) {
-    if (path.startsWith('/api/')) return json(res, 401, { error: 'PIN' });
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-    const q = new URL(req.url, 'http://x').searchParams;
-    return res.end(PIN_PAGE(q.has('erro'), Number(q.get('bloqueado')) || 0));
+const isPublic = (p) => p === '/manifest.webmanifest' || p === '/api/health' || p === '/sw.js' || p.startsWith('/assets/') || p.startsWith('/screenshots/');
+http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, 'http://x'), path = url.pathname;
+    if (req.method === 'POST' && path === '/api/otp/enviar') return await otpSend(req, res);
+    if (req.method === 'POST' && path === '/api/otp/verificar') return await otpVerify(req, res);
+    if (req.method === 'POST' && path === '/api/sair') {
+      auth.logout(req);
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', 'set-cookie': auth.clearCookie() }); return res.end('{"ok":true}');
+    }
+    if (req.method === 'GET' && path === '/api/health') return json(res, 200, { ok: true });
+    const s = auth.session(req), local = isLocal(req);
+    if (!s && !local && !isPublic(path)) {
+      if (path.startsWith('/api/')) return json(res, 401, { error: 'login' });
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+      return res.end(LOGIN_PAGE);
+    }
+    if (req.method === 'GET' && path === '/entrar') { res.writeHead(303, { location: '/' }); return res.end(); }
+    if (req.method === 'GET' && path === '/api/me') return s ? json(res, 200, { phone: auth.maskPhone(s.phone) }) : json(res, 401, { error: 'login' });
+    if (req.method === 'POST' && path === '/api/transcribe') {
+      if (s && !auth.consume('tr:' + s.id, auth.POLICY.transcribePerUser)) return json(res, 429, { error: 'muitas falas seguidas, respira e tenta daqui a pouco' });
+      return await withSlot(() => transcribe(req, res)).catch((e) => json(res, e.status || 502, { error: e.message }));
+    }
+    if (req.method === 'GET') return await serveStatic(req, res);
+    res.writeHead(405); res.end();
+  } catch (e) {
+    console.error('req', e.message);
+    if (!res.headersSent) json(res, e.status || 500, { error: 'erro' });
   }
-  if (req.method === 'POST' && req.url === '/api/transcribe') return transcribe(req, res);
-  if (req.method === 'GET' && req.url === '/api/health') return json(res, 200, { ok: true });
-  if (req.method === 'GET') return serveStatic(req, res);
-  res.writeHead(405); res.end();
-}).listen(PORT, () => console.log(`prosa ${VERSION} em http://localhost:${PORT} → Speech ${SPEECH_URL}`));
+}).listen(PORT, () => console.log(`prosa ${VERSION} em http://localhost:${PORT} → Speech ${SPEECH_URL} · WhatsApp ${auth.transportReady() ? 'pronto' : 'SEM transporte'}`));

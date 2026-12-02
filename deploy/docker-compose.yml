@@ -1,5 +1,6 @@
 # Prosa em prod — stack em /srv/docker/codr/prosa.codr.studio/ na VPS
-# .env ao lado (0600, criado no servidor): PROSA_PIN, SPEECH_URL, SPEECH_KEY
+# .env ao lado (0600, criado no servidor): SPEECH_URL, SPEECH_KEY,
+#   EVOLUTION_BASE_URL, EVOLUTION_INSTANCE, EVOLUTION_API_KEY (login por WhatsApp pela linha da Kai)
 services:
   prosa:
     image: ${PROSA_IMAGE}            # ghcr.io/<org>/prosa@sha256:...  (fixado por digest)
@@ -7,9 +8,13 @@ services:
     restart: unless-stopped
     networks: [codr-net]
     environment:
-      - PROSA_PIN
       - SPEECH_URL
       - SPEECH_KEY
+      - EVOLUTION_BASE_URL
+      - EVOLUTION_INSTANCE
+      - EVOLUTION_API_KEY
+    volumes:
+      - ./data:/data                 # sessões e limites do login (sobrevive ao deploy)
     labels:
       - traefik.enable=true
       - traefik.docker.network=codr-net
