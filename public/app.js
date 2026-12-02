@@ -280,6 +280,42 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloading) { reloading = true; location.reload(); } });
 }
 
+/* ---------------- tema: claro | automático (padrão) | escuro ---------------- */
+// preferência do aparelho (localStorage); o <head> aplica antes da pintura, sem piscar
+const darkMQ = matchMedia('(prefers-color-scheme: dark)');
+const themePref = () => localStorage.getItem('prosa.theme') || 'auto';
+const effective = () => { const p = themePref(); return p === 'auto' ? (darkMQ.matches ? 'dark' : 'light') : p; };
+function applyTheme() {
+  const p = themePref();
+  if (p === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = p;
+  const eff = effective();
+  for (const m of document.querySelectorAll('meta[name="theme-color"]')) m.content = eff === 'dark' ? '#0B0B0B' : '#FFF8E7';
+  for (const img of document.querySelectorAll('.brand-logo-h')) img.src = `/assets/${eff}/logo-h-${eff}.svg`;
+  for (const b of document.querySelectorAll('[data-theme-opt]')) b.setAttribute('aria-checked', String(b.dataset.themeOpt === p));
+}
+document.querySelectorAll('[data-theme-opt]').forEach((b) => b.addEventListener('click', () => {
+  if (b.dataset.themeOpt === 'auto') localStorage.removeItem('prosa.theme'); else localStorage.setItem('prosa.theme', b.dataset.themeOpt);
+  applyTheme();
+}));
+darkMQ.addEventListener('change', applyTheme);
+applyTheme();
+
+/* ---------------- ajustes e conta (fora do caminho rápido) ---------------- */
+$('btn-prefs').addEventListener('click', async () => {
+  text.blur(); $('prefs').hidden = false;
+  // conta: o login expõe GET /api/me -> { phone }; sem isso a seção fica escondida
+  try {
+    const r = await fetch('/api/me', { cache: 'no-store' });
+    if (r.ok) { const me = await r.json(); if (me.phone) { $('account-phone').textContent = me.phone; $('pref-account').hidden = false; } }
+  } catch { /* offline */ }
+});
+$('btn-prefs-close').addEventListener('click', () => { $('prefs').hidden = true; });
+$('btn-howto').addEventListener('click', () => { $('prefs').hidden = true; $('welcome').hidden = false; });
+$('btn-logout').addEventListener('click', async () => {
+  $('btn-logout').disabled = true;
+  try { await fetch('/api/sair', { method: 'POST' }); } finally { location.href = '/'; }
+});
+
 /* ---------------- primeira vez ---------------- */
 if (!localStorage.getItem('prosa.welcomed') && !demo) $('welcome').hidden = false;
 $('btn-welcome').addEventListener('click', () => { localStorage.setItem('prosa.welcomed', '1'); $('welcome').hidden = true; });
