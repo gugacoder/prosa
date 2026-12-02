@@ -6,6 +6,7 @@
 // Logs: nunca o código, o handle, o token nem o número — só um tag HMAC de 8 hex do número.
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs';
+import { writeFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const DATA_DIR = process.env.DATA_DIR || join(process.cwd(), '.data');
@@ -34,29 +35,35 @@ db.sessions ??= {};   // sha256(token) -> { phone, exp }
 db.codes ??= {};      // sha256(handle) -> { codeHash, phone, exp, at, attempts }
 db.hits ??= {};       // chave -> [timestamps]
 let dirty = true;
-function save() {
+function save() {   // síncrono: só no desligamento
   dirty = false;
-  const tmp = FILE + '.tmp';
-  writeFileSync(tmp, JSON.stringify(db), { mode: 0o600 });
-  renameSync(tmp, FILE);
+  writeFileSync(FILE + '.tmp', JSON.stringify(db), { mode: 0o600 }); renameSync(FILE + '.tmp', FILE);
+}
+let saving = false;
+async function saveAsync() {
+  if (saving) return; saving = true; dirty = false;
+  try { await writeFile(FILE + '.tmp', JSON.stringify(db), { mode: 0o600 }); await rename(FILE + '.tmp', FILE); }
+  catch (e) { dirty = true; console.error('auth save', e.message); } finally { saving = false; }
 }
 const touch = () => { dirty = true; };
-setInterval(() => { if (dirty) try { save(); } catch (e) { console.error('auth save', e.message); } }, 2000).unref();
+setInterval(() => { if (dirty) saveAsync(); }, 2000).unref();
 setInterval(() => {
   const now = Date.now();
   for (const [k, s] of Object.entries(db.sessions)) if (s.exp < now) delete db.sessions[k];
   for (const [k, c] of Object.entries(db.codes)) if (c.exp < now) delete db.codes[k];
-  for (const [k, h] of Object.entries(db.hits)) { const v = h.filter((t) => t > now - 86400e3); if (v.length) db.hits[k] = v; else delete db.hits[k]; }
+  for (const [k, h] of Object.entries(db.hits)) { const v = h.filter((t) => t > now - 3600e3); if (v.length) db.hits[k] = v; else delete db.hits[k]; }
   touch();
 }, 10 * 60e3).unref();
 process.on('SIGTERM', () => { try { save(); } catch {} process.exit(0); });
 
+const ipBucket = (ip) => (ip.includes(':') && !ip.startsWith('::ffff:') ? ip.split(':').slice(0, 4).join(':') : ip);
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 const tag = (phone) => createHmac('sha256', db.secret).update(phone).digest('hex').slice(0, 8);
 const log = (l) => console.log(`[auth] ${l}`);
 
 /** Conta um uso; false se passou do limite. */
 export function consume(key, { max, windowMs }, now = Date.now()) {
+  if (!db.hits[key] && Object.keys(db.hits).length > 50000) return false;   // sob ataque: recusa chave nova
   const h = (db.hits[key] || []).filter((t) => t > now - windowMs);
   if (h.length >= max) { db.hits[key] = h; return false; }
   h.push(now); db.hits[key] = h; touch(); return true;
@@ -108,17 +115,18 @@ async function deliver(phone, text) {
 export async function sendCode(rawPhone, ip, prevHandle) {
   const now = Date.now(), phone = normalizePhone(rawPhone);
   if (!phone) return { ok: false, error: 'numero' };
-  const ipKey = 'send:ip:' + sha(ip), phKey = 'send:ph:' + sha(phone);
-  // reenvio dentro da janela: devolve o mesmo handle sem mandar de novo
+  const ipKey = 'send:ip:' + sha(ipBucket(ip)), phKey = 'send:ph:' + sha(phone);
+  // código vivo: só quem tem o handle dele pede outro (após o cooldown); os demais esperam ele vencer.
+  // Assim ninguém invalida nem esgota o código de outra pessoa pedindo pro número dela.
   for (const [hh, c] of Object.entries(db.codes)) {
-    if (c.phone === phone && c.exp > now && now - c.at < POLICY.resendCooldownMs) {
-      if (prevHandle && sha(prevHandle) === hh) return { ok: true, handle: prevHandle, masked: maskPhone(phone), cooldown: Math.ceil((c.at + POLICY.resendCooldownMs - now) / 1000) };
-      return { ok: false, error: 'espera', wait: Math.ceil((c.at + POLICY.resendCooldownMs - now) / 1000) };
-    }
+    if (c.phone !== phone || c.exp <= now) continue;
+    const mine = prevHandle && sha(prevHandle) === hh;
+    if (!mine) return { ok: false, error: 'espera', wait: Math.ceil((c.exp - now) / 1000) };
+    if (now - c.at < POLICY.resendCooldownMs) return { ok: true, handle: prevHandle, masked: maskPhone(phone), cooldown: Math.ceil((c.at + POLICY.resendCooldownMs - now) / 1000) };
   }
   if (!consume(ipKey, POLICY.sendPerIp, now)) { log(`send ${tag(phone)} limited-ip`); return { ok: false, error: 'limite', wait: waitMin(ipKey, POLICY.sendPerIp) }; }
   if (!consume(phKey, POLICY.sendPerPhone, now)) { log(`send ${tag(phone)} limited-phone`); return { ok: false, error: 'limite', wait: waitMin(phKey, POLICY.sendPerPhone) }; }
-  if (!consume('send:global', POLICY.sendGlobal, now)) { log('send global-cap'); return { ok: false, error: 'limite', wait: 10 }; }
+  if (!consume('send:global', POLICY.sendGlobal, now)) { console.error('[auth] ALERTA send global-cap atingido'); return { ok: false, error: 'limite', wait: 10 }; }
   const handle = randomBytes(32).toString('base64url');
   const code = String(randomInt(0, 1e6)).padStart(6, '0');
   for (const [hh, c] of Object.entries(db.codes)) if (c.phone === phone) delete db.codes[hh];  // código novo mata o anterior
@@ -132,7 +140,7 @@ export async function sendCode(rawPhone, ip, prevHandle) {
 
 /** -> { ok, token } | { ok:false, error: 'errado'|'venceu'|'limite', wait? } */
 export function verifyCode(handle, rawCode, ip) {
-  const now = Date.now(), ipKey = 'verify:ip:' + sha(ip);
+  const now = Date.now(), ipKey = 'verify:ip:' + sha(ipBucket(ip));
   if (!consume(ipKey, POLICY.verifyPerIp, now)) return { ok: false, error: 'limite', wait: waitMin(ipKey, POLICY.verifyPerIp) };
   const code = String(rawCode || '').replace(/\D/g, '');
   const hh = sha(String(handle || '')), c = db.codes[hh];
@@ -151,10 +159,10 @@ export function verifyCode(handle, rawCode, ip) {
   return { ok: true, token };
 }
 
-const COOKIE = 'prosa_s';
+const COOKIE = '__Host-prosa_s';
 export const sessionCookie = (token) => `${COOKIE}=${token}; Path=/; Max-Age=${POLICY.sessionMs / 1000}; HttpOnly; Secure; SameSite=Lax`;
 export const clearCookie = () => `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
-const tokenOf = (req) => /(?:^|;\s*)prosa_s=([A-Za-z0-9_-]{43})/.exec(req.headers.cookie || '')?.[1];
+const tokenOf = (req) => /(?:^|;\s*)__Host-prosa_s=([A-Za-z0-9_-]{43})/.exec(req.headers.cookie || '')?.[1];
 
 /** Sessão do pedido ({ id, phone }) ou null. Renova o prazo (no máximo 1x/dia). */
 export function session(req) {

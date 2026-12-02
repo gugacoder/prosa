@@ -2,7 +2,7 @@
 // A chave do Speech fica só aqui, nunca vai ao navegador.
 import http from 'node:http';
 import { readFile, readdir } from 'node:fs/promises';
-import { extname, join, normalize } from 'node:path';
+import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import * as auth from './auth.mjs';
@@ -50,17 +50,16 @@ async function readBody(req) {
   return Buffer.concat(chunks);
 }
 
-async function transcribe(req, res) {
+async function transcribe(req, res, audio) {
   try {
     const type = (req.headers['content-type'] || 'audio/webm').split(';')[0];
-    const audio = await readBody(req);
     if (!audio.length) return json(res, 400, { error: 'sem áudio' });
     const form = new FormData();
     form.append('file', new Blob([audio], { type }), `fala.${extFor(type)}`);
     form.append('language', 'pt');
     const t0 = Date.now();
     const r = await fetch(`${SPEECH_URL}/v1/transcribe`, {
-      method: 'POST', headers: { Authorization: `Bearer ${SPEECH_KEY}` }, body: form,
+      method: 'POST', headers: { Authorization: `Bearer ${SPEECH_KEY}` }, body: form, signal: AbortSignal.timeout(60000),
     });
     const body = await r.json().catch(() => ({}));
     console.log(`transcribe ${r.status} ${audio.length}B ${Date.now() - t0}ms`);
@@ -87,6 +86,9 @@ const clientIp = (req) => {
   return xff.at(-1) || req.socket.remoteAddress || '?';   // o último é o que o proxy viu, não dá pra forjar
 };
 async function readJson(req) {
+  const origin = req.headers.origin;
+  if (!/^application\/json\b/.test(req.headers['content-type'] || '') || (origin && origin !== `https://${req.headers.host}` && origin !== `http://${req.headers.host}`))
+    throw Object.assign(new Error('origem'), { status: 403 });
   let size = 0; const chunks = [];
   for await (const c of req) { size += c.length; if (size > 4096) throw Object.assign(new Error('grande demais'), { status: 413 }); chunks.push(c); }
   try { return JSON.parse(Buffer.concat(chunks).toString() || '{}'); } catch { return {}; }
@@ -125,7 +127,7 @@ async function serveStatic(req, res) {
   if (APP_ROUTES.has(path)) path = '/index.html';
   const base = path.startsWith('/assets/') ? ASSETS : ROOT;
   const file = normalize(join(base, path.startsWith('/assets/') ? path.slice(7) : path));
-  if (!file.startsWith(base)) { res.writeHead(403); return res.end(); }
+  if (file !== base && !file.startsWith(base + sep)) { res.writeHead(403); return res.end(); }
   try {
     let data = await readFile(file);
     if (path === '/sw.js') data = Buffer.from(data.toString().replace('__VERSION__', VERSION));
@@ -136,7 +138,10 @@ async function serveStatic(req, res) {
 
 // estáticos de código são públicos (repo público, sem segredo); só o documento decide login × app e só /api/* exige sessão
 const isPublic = (p) => (/\.[a-z0-9]+$/i.test(p) && !p.endsWith('.html') && !p.startsWith('/api/')) || p === '/api/health' || p === '/sw.js' || p.startsWith('/assets/') || p.startsWith('/screenshots/');
-http.createServer(async (req, res) => {
+const SEC = { 'strict-transport-security': 'max-age=31536000; includeSubDomains', 'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer', 'content-security-policy': "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'" };
+const server = http.createServer(async (req, res) => {
+  for (const [k, v] of Object.entries(SEC)) res.setHeader(k, v);
   try {
     const url = new URL(req.url, 'http://x'), path = url.pathname;
     if (req.method === 'POST' && path === '/api/otp/enviar') return await otpSend(req, res);
@@ -156,7 +161,8 @@ http.createServer(async (req, res) => {
     if (req.method === 'GET' && path === '/api/me') return s ? json(res, 200, { phone: auth.maskPhone(s.phone) }) : json(res, 401, { error: 'login' });
     if (req.method === 'POST' && path === '/api/transcribe') {
       if (s && !auth.consume('tr:' + s.id, auth.POLICY.transcribePerUser)) return json(res, 429, { error: 'muitas falas seguidas, respira e tenta daqui a pouco' });
-      return await withSlot(() => transcribe(req, res)).catch((e) => json(res, e.status || 502, { error: e.message, ...(e.code && { code: e.code }) }));
+      const audio = await readBody(req);
+      return await withSlot(() => transcribe(req, res, audio)).catch((e) => json(res, e.status || 502, { error: e.message, ...(e.code && { code: e.code }) }));
     }
     if (req.method === 'GET') return await serveStatic(req, res);
     res.writeHead(405); res.end();
@@ -164,4 +170,6 @@ http.createServer(async (req, res) => {
     console.error('req', e.message);
     if (!res.headersSent) json(res, e.status || 500, { error: 'erro' });
   }
-}).listen(PORT, () => console.log(`prosa ${VERSION} em http://localhost:${PORT} → Speech ${SPEECH_URL} · WhatsApp ${auth.transportReady() ? 'pronto' : 'SEM transporte'}`));
+});
+server.requestTimeout = 30000; server.headersTimeout = 10000;
+server.listen(PORT, () => console.log(`prosa ${VERSION} em http://localhost:${PORT} → Speech ${SPEECH_URL} · WhatsApp ${auth.transportReady() ? 'pronto' : 'SEM transporte'}`));

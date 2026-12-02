@@ -78,7 +78,7 @@ form{display:flex;flex-direction:column;gap:22px}
     errado: 'Esse não é o código. Confere no WhatsApp?',
     venceu: 'Esse código passou da hora. Mando outro?',
     limite: function (m) { return 'Foram muitas tentativas. Tenta de novo daqui a ' + m + ' min.'; },
-    espera: function (s) { return 'Calma, já mandei agora há pouco. Dá pra pedir outro em ' + s + 's.'; },
+    espera: function (s) { return 'Já tem um código a caminho desse número. Dá pra pedir outro em ' + (s > 90 ? Math.ceil(s / 60) + ' min' : s + 's') + '.'; },
     envio: 'Não consegui mandar agora. Tenta de novo daqui a pouco?',
     rede: 'Sem conexão. Confere a internet e tenta de novo.'
   };
@@ -118,7 +118,7 @@ form{display:flex;flex-direction:column;gap:22px}
     var b = fromResend ? $('resend') : $('b-phone'); b.disabled = true;
     var r = await post('/api/otp/enviar', { phone: st.phone, handle: st.handle });
     b.disabled = false;
-    if (!r.ok) { err.textContent = errText(r); if (r.error === 'espera') countdown(r.wait); return; }
+    if (!r.ok) { err.textContent = errText(r); if (r.error === 'espera' && r.wait <= 90) countdown(r.wait); return; }
     st.handle = r.handle; st.masked = r.masked; st.at = Date.now(); saveSt();
     if (fromResend) { $('e-code').textContent = 'Mandei outro. O anterior não vale mais.'; $('code').value = ''; }
     show('code'); countdown(r.cooldown || 30);
