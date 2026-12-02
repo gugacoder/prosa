@@ -78,6 +78,7 @@ form{display:flex;flex-direction:column;gap:22px}
     errado: 'Esse não é o código. Confere no WhatsApp?',
     venceu: 'Esse código passou da hora. Mando outro?',
     limite: function (m) { return 'Foram muitas tentativas. Tenta de novo daqui a ' + m + ' min.'; },
+    codigos: function (m) { return 'Já pedimos muitos códigos pra cá na última hora. Tenta de novo daqui a ' + m + ' min.'; },
     espera: function (s) { return 'Já tem um código a caminho desse número. Dá pra pedir outro em ' + (s > 90 ? Math.ceil(s / 60) + ' min' : s + 's') + '.'; },
     envio: 'Não consegui mandar agora. Tenta de novo daqui a pouco?',
     rede: 'Sem conexão. Confere a internet e tenta de novo.'

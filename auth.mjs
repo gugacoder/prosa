@@ -124,9 +124,9 @@ export async function sendCode(rawPhone, ip, prevHandle) {
     if (!mine) return { ok: false, error: 'espera', wait: Math.ceil((c.exp - now) / 1000) };
     if (now - c.at < POLICY.resendCooldownMs) return { ok: true, handle: prevHandle, masked: maskPhone(phone), cooldown: Math.ceil((c.at + POLICY.resendCooldownMs - now) / 1000) };
   }
-  if (!consume(ipKey, POLICY.sendPerIp, now)) { log(`send ${tag(phone)} limited-ip`); return { ok: false, error: 'limite', wait: waitMin(ipKey, POLICY.sendPerIp) }; }
-  if (!consume(phKey, POLICY.sendPerPhone, now)) { log(`send ${tag(phone)} limited-phone`); return { ok: false, error: 'limite', wait: waitMin(phKey, POLICY.sendPerPhone) }; }
-  if (!consume('send:global', POLICY.sendGlobal, now)) { console.error('[auth] ALERTA send global-cap atingido'); return { ok: false, error: 'limite', wait: 10 }; }
+  if (!consume(ipKey, POLICY.sendPerIp, now)) { log(`send ${tag(phone)} limited-ip`); return { ok: false, error: 'codigos', wait: waitMin(ipKey, POLICY.sendPerIp) }; }
+  if (!consume(phKey, POLICY.sendPerPhone, now)) { log(`send ${tag(phone)} limited-phone`); return { ok: false, error: 'codigos', wait: waitMin(phKey, POLICY.sendPerPhone) }; }
+  if (!consume('send:global', POLICY.sendGlobal, now)) { console.error('[auth] ALERTA send global-cap atingido'); return { ok: false, error: 'codigos', wait: 10 }; }
   const handle = randomBytes(32).toString('base64url');
   const code = String(randomInt(0, 1e6)).padStart(6, '0');
   for (const [hh, c] of Object.entries(db.codes)) if (c.phone === phone) delete db.codes[hh];  // código novo mata o anterior
