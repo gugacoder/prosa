@@ -1,0 +1,5 @@
+.pin
+.env
+.env.*
+.brand-kit-src/
+node_modules/

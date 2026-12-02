@@ -1,0 +1,21 @@
+# Prosa em prod — stack em /srv/docker/codr/prosa.codr.studio/ na VPS
+# .env ao lado (0600, criado no servidor): PROSA_PIN, SPEECH_URL, SPEECH_KEY
+services:
+  prosa:
+    image: ${PROSA_IMAGE}            # ghcr.io/<org>/prosa@sha256:...  (fixado por digest)
+    container_name: prosa
+    restart: unless-stopped
+    networks: [codr-net]
+    environment:
+      - PROSA_PIN
+      - SPEECH_URL
+      - SPEECH_KEY
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=codr-net
+      - traefik.http.routers.prosa.rule=Host(`prosa.codr.studio`)
+      - traefik.http.routers.prosa.entrypoints=websecure
+      - traefik.http.routers.prosa.tls.certresolver=letsencrypt
+      - traefik.http.services.prosa.loadbalancer.server.port=8090
+networks:
+  codr-net: { external: true }

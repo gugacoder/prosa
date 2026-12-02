@@ -1,0 +1,25 @@
+{
+  "id": "/",
+  "name": "Prosa",
+  "short_name": "Prosa",
+  "description": "Conversa que flui, perto de quem importa. Fale ou escreva; quem não ouve bem lê em letra grande.",
+  "lang": "pt-BR",
+  "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#0B0B0B",
+  "background_color": "#0B0B0B",
+  "categories": ["utilities", "accessibility", "lifestyle"],
+  "icons": [
+    { "src": "/assets/dark/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/assets/dark/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/assets/dark/icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/assets/dark/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "screenshots": [
+    { "src": "/screenshots/escrever.png", "sizes": "1000x2164", "type": "image/png", "form_factor": "narrow", "label": "Em pé: fale ou escreva" },
+    { "src": "/screenshots/ler.png", "sizes": "1280x800", "type": "image/png", "form_factor": "wide", "label": "Deitado: a frase em letra grande para ler" }
+  ]
+}

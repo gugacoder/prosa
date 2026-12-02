@@ -1,0 +1,285 @@
+// Vô — em pé escreve, deitado mostra.
+const $ = (id) => document.getElementById(id);
+const text = $('text'), micBtn = $('btn-mic'), micLabel = $('mic-label'), status = $('status');
+const readText = $('read-text'), kbdBtn = $('btn-kbd');
+
+/* ---------------- notas (guardadas no próprio celular) ---------------- */
+const KEY = 'prosa.notes.v1';
+// migra as notas do nome antigo (vovo.*) sem perder nada
+for (const [a, b] of [['vovo.notes.v1', KEY], ['vovo.draft', 'prosa.draft']]) {
+  if (localStorage.getItem(a) !== null && localStorage.getItem(b) === null) localStorage.setItem(b, localStorage.getItem(a));
+  localStorage.removeItem(a);
+}
+const loadNotes = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } };
+const saveNote = (t) => {
+  const notes = loadNotes();
+  if (notes[0]?.text === t) return;
+  notes.unshift({ text: t, at: new Date().toISOString() });
+  localStorage.setItem(KEY, JSON.stringify(notes.slice(0, 5000)));
+};
+// rascunho sobrevive a fechar o app
+text.value = localStorage.getItem('prosa.draft') || '';
+const demo = new URLSearchParams(location.search).get('texto');
+text.addEventListener('input', () => localStorage.setItem('prosa.draft', text.value));
+const setText = (v) => { text.value = v; localStorage.setItem('prosa.draft', v); };
+
+/* ---------------- status ---------------- */
+let statusTimer;
+function say(msg, err = false, ms = 0) {
+  status.textContent = msg; status.classList.toggle('err', err);
+  clearTimeout(statusTimer);
+  if (ms) statusTimer = setTimeout(() => { status.textContent = ''; }, ms);
+}
+
+/* ---------------- orientação = modo ---------------- */
+// rotas: / = automático pelo giro · /escrever e /ler fixam o modo (ex.: no PC)
+const force = { '/ler': 'ler', '/escrever': 'escrever' }[location.pathname.replace(/\/$/, '')];
+function isLandscape() {
+  if (force) return force === 'ler';
+  const t = screen.orientation?.type;
+  if (t) return t.startsWith('landscape');
+  if (typeof window.orientation === 'number') return Math.abs(window.orientation) === 90;
+  return matchMedia('(orientation: landscape)').matches;
+}
+
+let reading = false, shown = '';
+function applyMode() {
+  const land = isLandscape();
+  if (land === reading) { if (reading) fitText(); return; }
+  reading = land;
+  if (reading) enterRead(); else exitRead();
+}
+function enterRead() {
+  text.blur();                         // o teclado some sozinho
+  if (recording) stopRecording();
+  const t = (force && demo) || text.value.trim();
+  shown = t || loadNotes()[0]?.text || '';
+  if (t && !(force && demo)) saveNote(t);
+  readSpan.textContent = shown;
+  document.body.classList.add('reading');
+  if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(15);
+  $('history').hidden = true;
+  fitText();
+  keepAwake(true);
+}
+function exitRead() {
+  document.body.classList.remove('reading');
+  keepAwake(false);
+  if (shown && text.value.trim() === shown) setText('');  // campo limpo pra próxima frase
+  updateKbd();
+}
+let modeTimer;
+const scheduleMode = () => { clearTimeout(modeTimer); modeTimer = setTimeout(applyMode, 120); };
+screen.orientation?.addEventListener('change', scheduleMode);
+window.addEventListener('orientationchange', scheduleMode);
+window.addEventListener('resize', scheduleMode);
+
+// ajusta a letra ao maior tamanho que cabe na tela
+const readSpan = document.createElement('span'); readText.append(readSpan);
+function fitText() {
+  if (!reading) return;
+  const w = readText.clientWidth, h = readText.clientHeight - 16;
+  let lo = 20, hi = 400;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    readText.style.fontSize = mid + 'px';
+    const fits = readSpan.offsetHeight <= h && readSpan.offsetWidth <= w && longestWordFits(w);
+    fits ? (lo = mid) : (hi = mid);
+  }
+  readText.style.fontSize = lo + 'px';
+}
+// não quebra palavra no meio: a maior palavra tem que caber numa linha
+const meter = document.createElement('span');
+meter.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;font-weight:700;letter-spacing:.01em';
+document.body.appendChild(meter);
+function longestWordFits(w) {
+  const longest = (readSpan.textContent.split(/\s+/).sort((a, b) => b.length - a.length)[0]) || '';
+  meter.style.fontSize = readText.style.fontSize; meter.textContent = longest;
+  return meter.offsetWidth <= w;
+}
+
+// na leitura nada reage a toque
+for (const ev of ['touchstart', 'touchmove', 'touchend', 'gesturestart', 'gesturechange', 'dblclick', 'contextmenu']) {
+  $('read').addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+}
+
+// tela não apaga enquanto ele lê
+let wakeLock = null;
+async function keepAwake(on) {
+  try {
+    if (on && 'wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen');
+    else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch { /* sem suporte: segue */ }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && reading) keepAwake(true); });
+
+/* ---------------- teclado: só quando eu peço ---------------- */
+function updateKbd() {
+  const open = document.activeElement === text;
+  kbdBtn.classList.toggle('open', open);
+  $('kbd-use').setAttribute('href', open ? '#i-kbd-close' : '#i-kbd');
+}
+const micIcon = (k) => $('mic-use').setAttribute('href', '#i-' + k);
+text.addEventListener('focus', updateKbd);
+text.addEventListener('blur', updateKbd);
+kbdBtn.addEventListener('pointerdown', (e) => {
+  e.preventDefault();                   // não rouba o foco antes da hora
+  if (document.activeElement === text) text.blur();
+  else { text.focus(); const n = text.value.length; text.setSelectionRange(n, n); }
+});
+
+// tocar numa palavra seleciona a palavra inteira (pra trocar digitando ou falando)
+let lastSel = null;
+text.addEventListener('click', () => {
+  setTimeout(() => {
+    const s = text.selectionStart, e = text.selectionEnd;
+    if (s !== e) return;
+    const v = text.value;
+    if (lastSel && s >= lastSel[0] && s <= lastSel[1]) { lastSel = null; return; } // 2º toque: cursor normal
+    let a = s, b = s;
+    while (a > 0 && /[\p{L}\p{N}'-]/u.test(v[a - 1])) a--;
+    while (b < v.length && /[\p{L}\p{N}'-]/u.test(v[b])) b++;
+    if (b > a) { text.setSelectionRange(a, b); lastSel = [a, b]; } else lastSel = null;
+  }, 0);
+});
+
+/* ---------------- voz ---------------- */
+let stream = null, recorder = null, chunks = [], recording = false, pressAt = 0, startedByThisPress = false;
+const MIME = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg']
+  .find((m) => window.MediaRecorder?.isTypeSupported?.(m)) || '';
+
+async function startRecording() {
+  try {
+    if (!stream || !stream.active) stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  } catch {
+    say('Sem acesso ao microfone', true, 4000); return false;
+  }
+  // guarda onde o texto falado vai entrar (seleção atual = trocar trecho)
+  insertAt = document.activeElement === text || lastSel
+    ? [text.selectionStart, text.selectionEnd] : [text.value.length, text.value.length];
+  chunks = [];
+  recorder = new MediaRecorder(stream, MIME ? { mimeType: MIME } : undefined);
+  recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  recorder.onstop = () => send(new Blob(chunks, { type: recorder.mimeType || MIME || 'audio/webm' }));
+  recorder.start();
+  recording = true;
+  micBtn.classList.add('rec'); micIcon('stop'); micLabel.textContent = 'Ouvindo… solte para parar';
+  navigator.vibrate?.(20);
+  return true;
+}
+function stopRecording() {
+  if (!recording) return;
+  recording = false;
+  micBtn.classList.remove('rec');
+  recorder.stop();
+}
+
+let insertAt = null, pending = 0;
+async function send(blob) {
+  if (blob.size < 2000) { resetMic(); say('Muito curto', false, 1500); return; }
+  pending++; micBtn.classList.add('busy'); micIcon('busy'); micLabel.textContent = 'Transcrevendo…';
+  try {
+    const r = await fetch('/api/transcribe', { method: 'POST', headers: { 'content-type': blob.type }, body: blob });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(r.status === 503 ? 'Servidor de voz aquecendo, tente de novo' : (body.error || 'Falha na transcrição'));
+    if (body.text) insertSpoken(body.text);
+    else say('Não entendi, fale de novo', false, 2500);
+  } catch (e) {
+    say(navigator.onLine ? e.message : 'Sem internet — use o teclado', true, 4000);
+  } finally { pending--; resetMic(); }
+}
+function insertSpoken(t) {
+  const v = text.value; let [a, b] = insertAt || [v.length, v.length];
+  a = Math.min(a, v.length); b = Math.min(b, v.length);
+  const before = v.slice(0, a), after = v.slice(b);
+  if (a !== b) t = t.replace(/[.!?]$/, '');                     // trocando um trecho: sem ponto final
+  const sep1 = before && !/\s$/.test(before) ? ' ' : '';
+  const sep2 = after && !/^\s/.test(after) ? ' ' : '';
+  setText(before + sep1 + t + sep2 + after);
+  const caret = (before + sep1 + t).length;
+  text.setSelectionRange(caret, caret);
+  lastSel = null;
+}
+function resetMic() {
+  if (pending) return;
+  micBtn.classList.remove('busy', 'rec'); micIcon('mic'); micLabel.textContent = 'Segure para falar';
+}
+
+// segurar = fala enquanto segura · toque rápido = liga, outro toque = desliga
+micBtn.addEventListener('pointerdown', async (e) => {
+  e.preventDefault();
+  if (pending) return;
+  if (recording) { stopRecording(); startedByThisPress = false; return; }
+  pressAt = Date.now();
+  startedByThisPress = await startRecording();
+});
+const release = () => {
+  if (startedByThisPress && recording && Date.now() - pressAt > 450) stopRecording();
+  else if (startedByThisPress && recording) micLabel.textContent = 'Ouvindo… toque para parar';
+  startedByThisPress = false;
+};
+micBtn.addEventListener('pointerup', release);
+micBtn.addEventListener('pointercancel', release);
+micBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+
+/* ---------------- limpar / histórico ---------------- */
+$('btn-clear').addEventListener('click', () => {
+  if (!text.value) return;
+  const prev = text.value; setText('');
+  say('Limpo · toque para desfazer', false, 4000);
+  status.onclick = () => { setText(prev); say('', false); status.onclick = null; };
+});
+
+const fmt = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+$('btn-history').addEventListener('click', () => {
+  text.blur();
+  const list = $('history-list'); list.innerHTML = '';
+  const notes = loadNotes();
+  if (!notes.length) list.innerHTML = '<li class="empty">Nada ainda. As frases mostradas aparecem aqui.</li>';
+  for (const n of notes) {
+    const li = document.createElement('li');
+    const time = document.createElement('time'); time.textContent = fmt.format(new Date(n.at));
+    li.append(time, document.createTextNode(n.text));
+    li.addEventListener('click', () => { setText(n.text); $('history').hidden = true; });
+    list.append(li);
+  }
+  $('history').hidden = false;
+});
+$('btn-history-close').addEventListener('click', () => { $('history').hidden = true; });
+
+/* ---------------- sem internet: a voz não funciona, o teclado sim ---------------- */
+function onlineStatus() {
+  document.body.classList.toggle('offline', !navigator.onLine);
+  if (!navigator.onLine) say('Sem internet · a voz não funciona, use o teclado', true);
+  else if (status.classList.contains('err') && status.textContent.startsWith('Sem internet')) say('Conectado de novo', false, 2000);
+}
+addEventListener('online', onlineStatus); addEventListener('offline', onlineStatus);
+
+/* ---------------- atualização: só quando eu tocar ---------------- */
+const updateBtn = $('update');
+let waitingSW = null;
+function offerUpdate(sw) { waitingSW = sw; updateBtn.hidden = false; }
+updateBtn.addEventListener('click', () => {
+  if (!waitingSW) return;
+  updateBtn.textContent = 'Atualizando…';
+  waitingSW.postMessage('SKIP_WAITING');
+});
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').then((reg) => {
+    if (reg.waiting && navigator.serviceWorker.controller) offerUpdate(reg.waiting);
+    reg.addEventListener('updatefound', () => {
+      const sw = reg.installing;
+      sw?.addEventListener('statechange', () => {
+        if (sw.state === 'installed' && navigator.serviceWorker.controller) offerUpdate(sw);
+      });
+    });
+    // procura versão nova ao voltar pro app
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch(() => {});
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloading) { reloading = true; location.reload(); } });
+}
+
+/* ---------------- início ---------------- */
+if (force && demo && !isLandscape()) text.value = demo;
+applyMode(); updateKbd(); onlineStatus();
