@@ -86,17 +86,41 @@ function authed(req) {
   const m = /(?:^|;\s*)prosa=([a-f0-9]{64})/.exec(req.headers.cookie || '');
   return !!m && timingSafeEqual(Buffer.from(m[1]), Buffer.from(TOKEN));
 }
+// força bruta: após 5 erros por IP, bloqueio progressivo (1, 2, 4… até 60 min); toda tentativa leva o mesmo tempo
+const fails = new Map(); // ip -> { n, until }
+const clientIp = (req) => {
+  const xff = (req.headers['x-forwarded-for'] || '').split(',').map((s) => s.trim()).filter(Boolean);
+  return xff.at(-1) || req.socket.remoteAddress || '?';   // o último é o que o proxy viu, não dá pra forjar
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const samePin = (a) => {
+  const x = createHash('sha256').update(a).digest(), y = createHash('sha256').update(PIN).digest();
+  return timingSafeEqual(x, y);
+};
+setInterval(() => { const now = Date.now(); for (const [k, v] of fails) if (v.until < now - 3600e3) fails.delete(k); }, 600e3).unref();
+
 async function login(req, res) {
+  const ip = clientIp(req), f = fails.get(ip) || { n: 0, until: 0 };
   const body = (await readBody(req)).toString();
   const pin = new URLSearchParams(body).get('pin') || '';
-  if (pin !== PIN) { res.writeHead(303, { location: '/entrar?erro=1' }); return res.end(); }
+  await sleep(400);
+  if (f.until > Date.now()) {
+    res.writeHead(303, { location: '/entrar?bloqueado=' + Math.ceil((f.until - Date.now()) / 60e3) }); return res.end();
+  }
+  if (!samePin(pin)) {
+    f.n++; if (f.n >= 5) f.until = Date.now() + Math.min(60, 2 ** (f.n - 5)) * 60e3;
+    fails.set(ip, f);
+    console.warn(`pin errado ${ip} (${f.n})`);
+    res.writeHead(303, { location: '/entrar?erro=1' }); return res.end();
+  }
+  fails.delete(ip);
   res.writeHead(303, {
     location: '/',
     'set-cookie': `prosa=${TOKEN}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax`,
   });
   res.end();
 }
-const PIN_PAGE = (erro) => `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
+const PIN_PAGE = (erro, bloq) => `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="apple-touch-icon" href="/assets/dark/apple-touch-icon.png"><link rel="icon" href="/assets/dark/favicon.svg"><link rel="manifest" href="/manifest.webmanifest"><title>Prosa</title>
 <style>body{margin:0;height:100vh;display:grid;place-items:center;background:#0B0B0B;color:#fff8e7;font:600 22px -apple-system,system-ui,sans-serif}
@@ -104,7 +128,7 @@ form{display:grid;gap:16px;text-align:center}input{font:inherit;font-size:40px;w
 button{font:inherit;padding:16px;border:0;border-radius:14px;background:#ffcc33;color:#000}p{color:#ff4d4d;margin:0}</style></head>
 <body><form method="post" action="/api/entrar"><label for="pin">PIN</label>
 <input id="pin" name="pin" inputmode="numeric" autocomplete="one-time-code" autofocus>
-${erro ? '<p>PIN errado</p>' : ''}<button>Entrar</button></form></body></html>`;
+${bloq ? `<p>Muitas tentativas. Tente em ${bloq} min.</p>` : erro ? '<p>PIN errado</p>' : ''}<button>Entrar</button></form></body></html>`;
 
 async function serveStatic(req, res) {
   let path = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/(.)\/$/, '$1');
@@ -127,7 +151,8 @@ http.createServer((req, res) => {
   if (!authed(req) && !isPublic(path)) {
     if (path.startsWith('/api/')) return json(res, 401, { error: 'PIN' });
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-    return res.end(PIN_PAGE(new URL(req.url, 'http://x').searchParams.has('erro')));
+    const q = new URL(req.url, 'http://x').searchParams;
+    return res.end(PIN_PAGE(q.has('erro'), Number(q.get('bloqueado')) || 0));
   }
   if (req.method === 'POST' && req.url === '/api/transcribe') return transcribe(req, res);
   if (req.method === 'GET' && req.url === '/api/health') return json(res, 200, { ok: true });
