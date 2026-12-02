@@ -34,8 +34,18 @@ function say(msg, err = false, ms = 0) {
 /* ---------------- orientação = modo ---------------- */
 // rotas: / = automático pelo giro · /escrever e /ler fixam o modo (ex.: no PC)
 const force = { '/ler': 'ler', '/escrever': 'escrever' }[location.pathname.replace(/\/$/, '')];
+// o giro só manda em aparelho de toque (celular/tablet); no computador a tela larga não é "deitado":
+// lá se escreve por padrão e se mostra pelo botão (ou Ctrl+Enter), voltando com Esc
+const rotates = matchMedia('(pointer: coarse)').matches && 'ontouchstart' in window;
+document.body.classList.toggle('desk', !rotates);
+if (!rotates) {
+  text.placeholder = 'Segure o botão e fale, ou clique aqui pra escrever.\n\nDepois clique em Mostrar (ou Ctrl+Enter).';
+  $('read-empty').innerHTML = 'Nada pra mostrar ainda.<br>Fale ou escreva e depois clique em Mostrar.';
+}
+let deskShow = false;
 function isLandscape() {
   if (force) return force === 'ler';
+  if (!rotates) return deskShow;
   const t = screen.orientation?.type;
   if (t) return t.startsWith('landscape');
   if (typeof window.orientation === 'number') return Math.abs(window.orientation) === 90;
@@ -56,6 +66,7 @@ function enterRead() {
   shown = t || loadNotes()[0]?.text || '';
   if (t && !(force && demo)) saveNote(t);
   readSpan.textContent = shown;
+  $('read').classList.toggle('empty', !shown);
   document.body.classList.add('reading');
   if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(15);
   $('history').hidden = true;
@@ -257,6 +268,7 @@ addEventListener('online', onlineStatus); addEventListener('offline', onlineStat
 
 /* ---------------- atualização: só quando eu tocar ---------------- */
 const updateBtn = $('update');
+let hadController = !!navigator.serviceWorker?.controller;
 let waitingSW = null;
 function offerUpdate(sw) { waitingSW = sw; updateBtn.hidden = false; }
 updateBtn.addEventListener('click', () => {
@@ -276,9 +288,25 @@ if ('serviceWorker' in navigator) {
     // procura versão nova ao voltar pro app
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
   }).catch(() => {});
+  // versão nova assumiu: recarrega sozinho só se não há conversa em andamento; senão, oferece o toque
   let reloading = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloading) { reloading = true; location.reload(); } });
+  const reloadNow = () => { if (!reloading) { reloading = true; location.reload(); } };
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) { hadController = true; return; }          // primeira instalação: nada a fazer
+    if (!reading && !text.value.trim()) reloadNow();
+    else { waitingSW = null; updateBtn.hidden = false; updateBtn.onclick = reloadNow; }
+  });
 }
+
+/* ---------------- computador: mostrar por botão ---------------- */
+const setDeskShow = (v) => { deskShow = v; applyMode(); };
+$('btn-show').addEventListener('click', () => setDeskShow(true));
+$('btn-back').addEventListener('click', () => setDeskShow(false));
+addEventListener('keydown', (e) => {
+  if (rotates || force) return;
+  if (e.key === 'Escape' && reading) setDeskShow(false);
+  else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !reading) { e.preventDefault(); setDeskShow(true); }
+});
 
 /* ---------------- tema: claro | automático (padrão) | escuro ---------------- */
 // preferência do aparelho (localStorage); o <head> aplica antes da pintura, sem piscar

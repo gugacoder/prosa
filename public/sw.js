@@ -1,6 +1,6 @@
 // Prosa — service worker.
 // Casca em precache (abre sem rede). A API nunca vai para o cache.
-// Versão nova espera o usuário tocar em "atualizar": nunca troca a página no meio da conversa.
+// Versão nova assume na hora; o app só recarrega quando é seguro (nunca no meio da conversa).
 const VERSION = '__VERSION__';           // o servidor injeta um hash do conteúdo
 const CACHE = `prosa-${VERSION}`;
 const SHELL = [
@@ -11,7 +11,9 @@ const SHELL = [
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)));
-  // sem skipWaiting aqui: espera o pedido do app
+  // assume na hora: uma versão velha quebrada nunca fica presa. Quem decide recarregar a página é o app,
+  // e ele só recarrega sozinho quando não há conversa em andamento (senão mostra "toque para atualizar")
+  self.skipWaiting();
 });
 
 self.addEventListener('message', (e) => { if (e.data === 'SKIP_WAITING') self.skipWaiting(); });
@@ -41,7 +43,9 @@ self.addEventListener('fetch', (e) => {
     const hit = await c.match(req);
     if (hit) return hit;
     const r = await fetch(req);
-    if (r.ok) c.put(req, r.clone());
+    // só guarda o que é do tipo esperado: nunca HTML (ex.: tela de login) no lugar de JS/CSS/imagem
+    const type = r.headers.get('content-type') || '';
+    if (r.ok && !type.startsWith('text/html')) c.put(req, r.clone());
     return r;
   }));
 });

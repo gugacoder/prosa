@@ -48,7 +48,8 @@ button:active { filter: brightness(1.4); }
 
 #write footer { display: flex; align-items: center; gap: 12px; }
 .side { width: 64px; height: 64px; font-size: 26px; flex: none; }
-span.side { visibility: hidden; }
+#btn-show { visibility: hidden; }
+body.desk #btn-show { visibility: visible; }
 #btn-kbd.open { background: var(--accent); color: var(--on-accent); }
 
 #btn-mic {
@@ -137,3 +138,12 @@ body.offline #btn-mic { background: var(--off); color: var(--muted); }
 .seg button[aria-checked="true"] { background: var(--accent); color: var(--on-accent); font-weight: 700; }
 .pref-about { margin: 0; font-size: 14px; line-height: 1.5; color: var(--muted); }
 .pref-about a { color: var(--fg); }
+
+/* ---------- leitura vazia / computador ---------- */
+#read-empty { display: none; position: absolute; inset: 0; margin: auto; height: fit-content; text-align: center;
+  font-size: 22px; line-height: 1.5; color: var(--muted); padding: 0 24px; }
+#read.empty #read-empty { display: block; }
+#btn-back { display: none; position: absolute; right: 18px; bottom: 18px; padding: 12px 16px; gap: 8px; align-items: center;
+  font-size: 15px; color: var(--muted); }
+#btn-back .i { font-size: 18px; }
+body.desk #btn-back { display: inline-flex; }
