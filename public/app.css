@@ -16,10 +16,10 @@ html, body {
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
   overscroll-behavior: none; touch-action: manipulation;
 }
-/* raiz: o WebKit instalado (black-translucent + viewport-fit=cover) desenha desde y=0, sob a barra de status,
-   mas informa a altura SEM ela (medido no iPhone: 100% = 797, tela 844, inset-top 47). Somar o inset de cima
-   devolve a faixa que ficou de fora. No Safari com barra o inset de cima é 0, então não muda nada lá. */
-body { position: fixed; top: 0; left: 0; right: 0; height: calc(100% + env(safe-area-inset-top)); overflow: hidden; }
+/* raiz fixa na altura que o navegador entrega. A barra de status é opaca (status-bar-style default):
+   no iOS instalado com black-translucent o WebKit desenha sob a barra mas só pinta 797 de 844 pt,
+   deixando uma faixa morta embaixo e um esmaecido no topo (medido no iPhone). */
+body { position: fixed; inset: 0; overflow: hidden; }
 button {
   font: inherit; color: var(--fg); background: var(--panel);
   border: 0; border-radius: 14px; user-select: none; -webkit-user-select: none;
