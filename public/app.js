@@ -192,11 +192,14 @@ async function send(blob) {
   try {
     const r = await fetch('/api/transcribe', { method: 'POST', headers: { 'content-type': blob.type }, body: blob });
     const body = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(r.status === 503 ? 'Servidor de voz aquecendo, tente de novo' : (body.error || 'Falha na transcrição'));
+    if (r.status === 401) { say('Sua sessão acabou. Entre de novo pra usar a voz.', true, 5000); setTimeout(() => location.reload(), 2500); return; }
+    if (r.status === 429) throw new Error('Muitas falas seguidas. Espere um pouquinho e tente de novo.');
+    if (r.status === 503 && body.error !== 'VOICE_UNAVAILABLE') throw new Error('A voz está acordando. Tente de novo em instantes.');
+    if (!r.ok) throw new Error('A voz está indisponível agora. Use o teclado, que funciona normal.');
     if (body.text) insertSpoken(body.text);
     else say('Não entendi, fale de novo', false, 2500);
   } catch (e) {
-    say(navigator.onLine ? e.message : 'Sem internet — use o teclado', true, 4000);
+    say(navigator.onLine ? e.message : 'Sem internet. A voz precisa de conexão; o teclado funciona.', true, 5000);
   } finally { pending--; resetMic(); }
 }
 function insertSpoken(t) {
