@@ -2,7 +2,7 @@
   --bg: #0B0B0B;
   --fg: #fff8e7;
   --muted: #8a8578;
-  --accent: #ffcc33;
+  --accent: #FCC732;
   --rec: #ff4d4d;
   --panel: #161616;
   color-scheme: dark;
@@ -95,3 +95,22 @@ body.reading #write, body.reading #history { display: none !important; }
 }
 #update[hidden], body.reading #update { display: none; }
 body.offline #btn-mic { background: #333; color: var(--muted); }
+
+/* ---------- primeira vez ---------- */
+#welcome {
+  position: absolute; inset: 0; z-index: 6; background: var(--bg); overflow-y: auto;
+  display: flex; flex-direction: column; gap: 22px;
+  padding: calc(env(safe-area-inset-top) + 36px) 26px calc(env(safe-area-inset-bottom) + 24px);
+}
+#welcome[hidden], body.reading #welcome { display: none; }
+.welcome-logo { width: 62%; max-width: 260px; height: auto; }
+.welcome-lead { margin: 0; font-size: 28px; line-height: 1.2; font-weight: 700; }
+.welcome-sub { margin: -8px 0 0; font-size: 18px; line-height: 1.4; color: #d9d3c4; }
+.welcome-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 18px; }
+.welcome-steps li { display: grid; grid-template-columns: 34px 1fr; gap: 14px; align-items: start; font-size: 18px; line-height: 1.4; color: #d9d3c4; }
+.welcome-steps li b { color: var(--fg); }
+.welcome-steps .i { font-size: 30px; color: var(--accent); margin-top: 2px; }
+.welcome-note { margin: 0; font-size: 15px; line-height: 1.45; color: var(--muted); }
+#btn-welcome { margin-top: auto; padding: 20px; font-size: 19px; font-weight: 700; background: var(--accent); color: #000; border-radius: 40px; }
+#history-list .empty { line-height: 1.5; color: var(--muted); }
+#history-list .empty b { color: var(--fg); }

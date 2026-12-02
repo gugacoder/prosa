@@ -235,7 +235,7 @@ $('btn-history').addEventListener('click', () => {
   text.blur();
   const list = $('history-list'); list.innerHTML = '';
   const notes = loadNotes();
-  if (!notes.length) list.innerHTML = '<li class="empty">Nada ainda. As frases mostradas aparecem aqui.</li>';
+  if (!notes.length) list.innerHTML = '<li class="empty"><b>Nenhuma prosa ainda.</b><br>Cada frase que você mostrar virando o celular fica guardada aqui, com dia e hora, pra relembrar depois. Toque numa delas pra mostrar de novo.</li>';
   for (const n of notes) {
     const li = document.createElement('li');
     const time = document.createElement('time'); time.textContent = fmt.format(new Date(n.at));
@@ -279,6 +279,10 @@ if ('serviceWorker' in navigator) {
   let reloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloading) { reloading = true; location.reload(); } });
 }
+
+/* ---------------- primeira vez ---------------- */
+if (!localStorage.getItem('prosa.welcomed') && !demo) $('welcome').hidden = false;
+$('btn-welcome').addEventListener('click', () => { localStorage.setItem('prosa.welcomed', '1'); $('welcome').hidden = true; });
 
 /* ---------------- início ---------------- */
 if (force && demo && !isLandscape()) text.value = demo;
